@@ -16,3 +16,20 @@ redis.on("error", (error: Error) => {
 redis.on("connect", () => {
   console.info("Redis connected");
 });
+
+export const createBullRedisConnection = () =>
+  new Redis(env.REDIS_URL, {
+    connectTimeout: 10_000,
+    commandTimeout: 5_000,
+    enableOfflineQueue: true,
+    maxRetriesPerRequest: null,
+    retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
+  });
+
+export const createRedisPubSubConnection = () =>
+  new Redis(env.REDIS_URL, {
+    connectTimeout: 10_000,
+    enableOfflineQueue: true,
+    maxRetriesPerRequest: null,
+    retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
+  });

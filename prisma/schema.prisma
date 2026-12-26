@@ -43,6 +43,14 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum DispatchOutboxStatus {
+  PENDING
+  PUBLISHING
+  PUBLISHED
+  DONE
+  FAILED
+}
+
 model User {
   id              String           @id @default(uuid()) @db.Uuid
   name            String
@@ -82,6 +90,7 @@ model Rider {
   updatedAt   DateTime        @updatedAt
   user        User            @relation(fields: [userId], references: [id])
   offers      DispatchOffer[]
+  assignedOrders Order[]      @relation("AssignedRider")
 
   @@index([isAvailable])
 }
@@ -90,6 +99,7 @@ model Order {
   id                String           @id @default(uuid()) @db.Uuid
   customerId        String           @db.Uuid
   restaurantId      String           @db.Uuid
+  assignedRiderId   String?          @db.Uuid
   status            OrderStatus      @default(PLACED)
   total             Decimal          @db.Decimal(10, 2)
   deliveryLatitude  Float
@@ -104,14 +114,17 @@ model Order {
   updatedAt         DateTime         @updatedAt
   customer          User             @relation("CustomerOrders", fields: [customerId], references: [id])
   restaurant        Restaurant       @relation(fields: [restaurantId], references: [id])
+  assignedRider     Rider?           @relation("AssignedRider", fields: [assignedRiderId], references: [id], onDelete: SetNull)
   items             OrderItem[]
   dispatchOffers    DispatchOffer[]
   payments          Payment[]
   idempotencyKeys   IdempotencyKey[]
+  dispatchOutbox    DispatchOutbox?
 
   @@index([status, createdAt])
   @@index([customerId, createdAt])
   @@index([restaurantId, createdAt])
+  @@index([assignedRiderId, status])
 }
 
 model OrderItem {
@@ -169,4 +182,20 @@ model IdempotencyKey {
   @@unique([userId, key])
   @@index([userId, createdAt])
   @@index([orderId])
+}
+
+model DispatchOutbox {
+  id            String               @id @default(uuid()) @db.Uuid
+  orderId       String               @unique @db.Uuid
+  status        DispatchOutboxStatus @default(PENDING)
+  attempts      Int                  @default(0)
+  nextAttemptAt DateTime             @default(now())
+  publishedAt   DateTime?
+  completedAt   DateTime?
+  lastError     String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  order         Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
 }

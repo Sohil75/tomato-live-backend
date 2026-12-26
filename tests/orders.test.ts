@@ -6,6 +6,10 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  state: {
+    transactionCommitted: false,
+    publishObservedAfterCommit: false,
+  },
   transaction: vi.fn(),
   restaurantFindUnique: vi.fn(),
   idempotencyFindUnique: vi.fn(),
@@ -15,6 +19,13 @@ const mocks = vi.hoisted(() => ({
   orderFindUnique: vi.fn(),
   orderUpdateMany: vi.fn(),
   orderFindUniqueOrThrow: vi.fn(),
+  dispatchOfferUpdateMany: vi.fn(),
+  dispatchOutboxUpdateMany: vi.fn(),
+  dispatchOutboxCreate: vi.fn(),
+  redisPublish: vi.fn(async () => {
+    mocks.state.publishObservedAfterCommit = mocks.state.transactionCommitted;
+    return 1;
+  }),
 }));
 
 vi.mock("../src/config/database", () => ({
@@ -31,7 +42,7 @@ vi.mock("../src/config/database", () => ({
 }));
 
 vi.mock("../src/config/redis", () => ({
-  redis: { ping: vi.fn() },
+  redis: { ping: vi.fn(), publish: mocks.redisPublish },
 }));
 
 import { env } from "../src/config/env";
@@ -65,6 +76,11 @@ const transactionClient = {
     findUnique: mocks.orderFindUnique,
     updateMany: mocks.orderUpdateMany,
     findUniqueOrThrow: mocks.orderFindUniqueOrThrow,
+  },
+  dispatchOffer: { updateMany: mocks.dispatchOfferUpdateMany },
+  dispatchOutbox: {
+    create: mocks.dispatchOutboxCreate,
+    updateMany: mocks.dispatchOutboxUpdateMany,
   },
 };
 
@@ -107,14 +123,27 @@ const knownUniqueError = () =>
 describe("orders", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.state.transactionCommitted = false;
+    mocks.state.publishObservedAfterCommit = false;
+    mocks.redisPublish.mockImplementation(async () => {
+      mocks.state.publishObservedAfterCommit =
+        mocks.state.transactionCommitted;
+      return 1;
+    });
     mocks.transaction.mockImplementation(
-      async (callback: (transaction: typeof transactionClient) => unknown) =>
-        callback(transactionClient),
+      async (callback: (transaction: typeof transactionClient) => unknown) => {
+        const result = await callback(transactionClient);
+        mocks.state.transactionCommitted = true;
+        return result;
+      },
     );
     mocks.restaurantFindUnique.mockResolvedValue({ isActive: true });
     mocks.idempotencyFindUnique.mockResolvedValue(null);
     mocks.idempotencyCreate.mockResolvedValue({});
     mocks.orderCreate.mockResolvedValue(createdOrder);
+    mocks.dispatchOfferUpdateMany.mockResolvedValue({ count: 0 });
+    mocks.dispatchOutboxUpdateMany.mockResolvedValue({ count: 0 });
+    mocks.dispatchOutboxCreate.mockResolvedValue({});
   });
 
   it("creates an order with a server-calculated Decimal total and item rows", async () => {
@@ -301,6 +330,8 @@ describe("orders", () => {
       .send({ status: "ACCEPTED" });
     expect(valid.status).toBe(200);
     expect(valid.body.order.status).toBe("ACCEPTED");
+    expect(mocks.redisPublish).toHaveBeenCalledOnce();
+    expect(mocks.state.publishObservedAfterCommit).toBe(true);
 
     mocks.orderFindUnique.mockResolvedValue({
       id: orderId,

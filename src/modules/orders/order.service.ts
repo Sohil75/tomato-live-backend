@@ -4,6 +4,9 @@ import { prisma } from "../../config/database";
 import type { AuthenticatedUser } from "../../middleware/authenticate";
 import { HttpError } from "../../middleware/http-error";
 import type { CreateOrderInput } from "./order.validation";
+import { enqueueDispatchJob } from "../dispatch/dispatch.service";
+import { getVisibleOrder } from "./order-access";
+import { publishOrderStatusUpdate } from "./order-tracking.service";
 
 const orderSummarySelect = {
   id: true,
@@ -77,9 +80,10 @@ export const createOrder = async (
 ) => {
   const requestHash = toRequestHash(input);
   const total = orderTotal(input);
+  let created = false;
 
   try {
-    return await prisma.$transaction(async (transaction) => {
+    const order = await prisma.$transaction(async (transaction) => {
       const existing = await transaction.idempotencyKey.findUnique({
         where: idempotencyWhere(customerId, key),
         select: idempotencyOrderSelect,
@@ -132,8 +136,22 @@ export const createOrder = async (
         },
       });
 
+      const outboxClient = (
+        transaction as typeof transaction & {
+          dispatchOutbox?: {
+            create: (args: { data: { orderId: string } }) => Promise<unknown>;
+          };
+        }
+      ).dispatchOutbox;
+      await outboxClient?.create({ data: { orderId: order.id } });
+      created = true;
+
       return order;
     });
+    if (created) {
+      await enqueueDispatchJob(order.id, "created");
+    }
+    return order;
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -149,61 +167,7 @@ export const createOrder = async (
   }
 };
 
-export const getOrder = async (orderId: string, requester: AuthenticatedUser) => {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: {
-      id: true,
-      status: true,
-      total: true,
-      deliveryLatitude: true,
-      deliveryLongitude: true,
-      placedAt: true,
-      acceptedAt: true,
-      readyAt: true,
-      pickedUpAt: true,
-      deliveredAt: true,
-      cancelledAt: true,
-      createdAt: true,
-      updatedAt: true,
-      customerId: true,
-      restaurant: {
-        select: { id: true, name: true, address: true, userId: true },
-      },
-      items: {
-        select: { id: true, name: true, quantity: true, unitPrice: true },
-      },
-      dispatchOffers: {
-        where: { status: "ACCEPTED" },
-        select: { rider: { select: { userId: true } } },
-      },
-    },
-  });
-
-  if (!order) {
-    throw new HttpError(404, "Order not found");
-  }
-
-  const isOwner =
-    (requester.role === "CUSTOMER" && order.customerId === requester.id) ||
-    (requester.role === "RESTAURANT" &&
-      order.restaurant.userId === requester.id) ||
-    (requester.role === "RIDER" &&
-      order.dispatchOffers.some((offer) => offer.rider.userId === requester.id));
-
-  if (requester.role !== "ADMIN" && !isOwner) {
-    throw new HttpError(403, "Access denied");
-  }
-
-  const {
-    customerId: _customerId,
-    dispatchOffers: _dispatchOffers,
-    restaurant: { userId: _restaurantUserId, ...restaurant },
-    ...safeOrder
-  } = order;
-
-  return { ...safeOrder, restaurant };
-};
+export const getOrder = getVisibleOrder;
 
 const isNormalTransition = (
   current: OrderStatus,
@@ -246,8 +210,8 @@ export const updateOrderStatus = async (
   orderId: string,
   requester: AuthenticatedUser,
   nextStatus: OrderStatus,
-) =>
-  prisma.$transaction(async (transaction) => {
+) => {
+  const updatedOrder = await prisma.$transaction(async (transaction) => {
     const order = await transaction.order.findUnique({
       where: { id: orderId },
       select: {
@@ -333,8 +297,27 @@ export const updateOrderStatus = async (
       throw new HttpError(409, "Order status changed; retry the request");
     }
 
+    if (nextStatus === OrderStatus.CANCELLED) {
+      await transaction.dispatchOffer.updateMany({
+        where: { orderId, status: "PENDING" },
+        data: { status: "EXPIRED" },
+      });
+      await transaction.dispatchOutbox.updateMany({
+        where: { orderId },
+        data: { status: "DONE", completedAt: new Date() },
+      });
+    }
+
     return transaction.order.findUniqueOrThrow({
       where: { id: orderId },
       select: { id: true, status: true, updatedAt: true },
     });
   });
+
+  await publishOrderStatusUpdate(
+    updatedOrder.id,
+    updatedOrder.status,
+    updatedOrder.updatedAt,
+  );
+  return updatedOrder;
+};

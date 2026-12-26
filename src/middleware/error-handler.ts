@@ -19,8 +19,10 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
         ? error.message
         : "The request could not be completed";
 
-  if (status === 500) {
+  if (status === 500 && process.env.NODE_ENV !== "production") {
     console.error("Unhandled request error:", error);
+  } else if (status === 500) {
+    console.error("Unhandled request error");
   }
 
   res.status(status).json({

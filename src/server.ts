@@ -2,6 +2,8 @@ import { app } from "./app";
 import { prisma } from "./config/database";
 import { env } from "./config/env";
 import { redis } from "./config/redis";
+import { closeDispatchQueue } from "./modules/dispatch/dispatch.queue";
+import { closeOrderTrackingSubscriptions } from "./modules/orders/order-tracking.service";
 
 const server = app.listen(env.PORT, () => {
   console.info(`Server listening on port ${env.PORT}`);
@@ -9,32 +11,39 @@ const server = app.listen(env.PORT, () => {
 
 let shuttingDown = false;
 
-const shutdown = (signal: string): void => {
+const shutdown = async (signal: string): Promise<void> => {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
   console.info(`${signal} received; shutting down`);
 
-  server.close((serverError) => {
-    if (serverError) {
-      console.error("HTTP server shutdown failed:", serverError);
+  const shutdownResults = await Promise.allSettled([
+    closeOrderTrackingSubscriptions(),
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    }),
+  ]);
+  const dependencyResults = await Promise.allSettled([
+    closeDispatchQueue(),
+    prisma.$disconnect(),
+    redis.status === "ready" ? redis.quit() : Promise.resolve(redis.disconnect()),
+  ]);
+
+  for (const result of [...shutdownResults, ...dependencyResults]) {
+    if (result.status === "rejected") {
+      console.error("Shutdown task failed");
       process.exitCode = 1;
     }
-
-    void Promise.allSettled([
-      prisma.$disconnect(),
-      redis.status === "ready" ? redis.quit() : Promise.resolve(redis.disconnect()),
-    ]).then((results) => {
-      for (const result of results) {
-        if (result.status === "rejected") {
-          console.error("Dependency shutdown failed:", result.reason);
-          process.exitCode = 1;
-        }
-      }
-    });
-  });
+  }
 };
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
+});
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
