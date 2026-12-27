@@ -18,4 +18,6 @@ const supportRateLimit = rateLimit({
   },
 });
 
-supportRouter.post("/chat", authenticate, supportRateLimit, chat);
+for (const path of ["/chat", "/ask"]) {
+  supportRouter.post(path, authenticate, supportRateLimit, chat);
+}

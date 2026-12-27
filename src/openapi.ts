@@ -22,6 +22,28 @@ const jsonRequest = (schema: string, description: string) => ({
   },
 });
 
+const supportOperation = (summary: string, operationId: string) => ({
+  tags: ["Support"],
+  summary,
+  description:
+    "Requires an authenticated user and only returns facts for orders visible to that user. Limited to 15 requests per minute per client IP. This route shares its handler and validation with the other support endpoint.",
+  operationId,
+  security: [{ bearerAuth: [] }],
+  requestBody: jsonRequest(
+    "SupportRequest",
+    "Question text and an optional order ID. If omitted, a UUID may be extracted from the message.",
+  ),
+  responses: {
+    "200": jsonResponse("Grounded support answer or safe fallback.", "SupportResponse"),
+    "400": errorResponse("Invalid support request."),
+    "401": errorResponse("Authentication required."),
+    "403": errorResponse("Order is not visible to this user."),
+    "404": errorResponse("Order not found."),
+    "429": errorResponse("Too many support requests."),
+    "500": errorResponse("Unexpected server error."),
+  },
+});
+
 const definition: swaggerJSDoc.OAS3Definition = {
   openapi: "3.0.3",
   info: {
@@ -888,27 +910,13 @@ const definition: swaggerJSDoc.OAS3Definition = {
       },
     },
     "/api/support/chat": {
-      post: {
-        tags: ["Support"],
-        summary: "Answer an order-support question",
-        description:
-          "This implementation exposes /api/support/chat (not /api/support/ask). Requires an authenticated user and only returns facts for orders visible to that user. Limited to 15 requests per minute per client IP.",
-        operationId: "supportChat",
-        security: [{ bearerAuth: [] }],
-        requestBody: jsonRequest(
-          "SupportRequest",
-          "Question text and an optional order ID. If omitted, a UUID may be extracted from the message.",
-        ),
-        responses: {
-          "200": jsonResponse("Grounded support answer or safe fallback.", "SupportResponse"),
-          "400": errorResponse("Invalid support request."),
-          "401": errorResponse("Authentication required."),
-          "403": errorResponse("Order is not visible to this user."),
-          "404": errorResponse("Order not found."),
-          "429": errorResponse("Too many support requests."),
-          "500": errorResponse("Unexpected server error."),
-        },
-      },
+      post: supportOperation("Answer an order-support question", "supportChat"),
+    },
+    "/api/support/ask": {
+      post: supportOperation(
+        "Ask an order-support question (compatibility alias)",
+        "supportAsk",
+      ),
     },
     "/api/eval/actors": {
       post: {

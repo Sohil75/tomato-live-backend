@@ -162,7 +162,7 @@ The assessment workflows include:
 - `GET /api/riders/:id/offers`
 - `POST /api/riders/:id/offers/:offerId/accept`
 - `POST /api/payments/webhook`
-- `POST /api/support/chat`
+- `POST /api/support/chat` (compatibility alias: `POST /api/support/ask`)
 - `POST /api/eval/actors` (only when explicitly enabled)
 
 Additional API details are in the `docs` directory.

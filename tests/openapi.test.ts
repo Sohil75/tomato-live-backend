@@ -47,6 +47,7 @@ describe("OpenAPI documentation", () => {
       "/api/riders/{id}/offers/{offerId}/accept",
       "/api/payments/webhook",
       "/api/support/chat",
+      "/api/support/ask",
       "/api/eval/actors",
     ]) {
       expect(paths[path], `missing OpenAPI path ${path}`).toBeDefined();
@@ -59,6 +60,6 @@ describe("OpenAPI documentation", () => {
         }
       ).responses["200"].content,
     ).toHaveProperty("text/event-stream");
-    expect(paths["/api/support/ask"]).toBeUndefined();
+    expect(paths["/api/support/ask"]).toHaveProperty("post");
   });
 });

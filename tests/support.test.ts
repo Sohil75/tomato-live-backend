@@ -156,6 +156,27 @@ describe("POST /api/support/chat", () => {
     expect(response.body.answer).toContain("READY");
   });
 
+  it("exposes /api/support/ask as the authenticated chat compatibility alias", async () => {
+    const unauthenticated = await request(app)
+      .post("/api/support/ask")
+      .send({ message: "What is the status of my order?", order_id: orderId });
+    expect(unauthenticated.status).toBe(401);
+
+    const response = await request(app)
+      .post("/api/support/ask")
+      .set("Authorization", `Bearer ${customerToken()}`)
+      .send({ message: "What is the status of my order?", order_id: orderId });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: true,
+      order_id: orderId,
+      order_status: "READY",
+      source: "FALLBACK",
+    });
+    expect(response.body.answer).toContain("READY");
+  });
+
   it("denies a customer access to another customer's order", async () => {
     mocks.state.customerId = anotherOrderId;
 

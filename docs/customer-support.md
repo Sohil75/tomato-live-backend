@@ -2,9 +2,11 @@
 
 ## Endpoint
 
-`POST /api/support/chat` requires a bearer access token. Customers can ask about
-their own orders; restaurant users and riders are limited to orders allowed by
-the existing order-access rules.
+`POST /api/support/chat` and its compatibility alias
+`POST /api/support/ask` require a bearer access token. Both paths use the same
+validation and handler. Customers can ask about their own orders; restaurant
+users and riders are limited to orders allowed by the existing order-access
+rules.
 
 ```sh
 curl http://localhost:3000/api/support/chat \
