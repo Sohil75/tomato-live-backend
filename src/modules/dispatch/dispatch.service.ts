@@ -210,6 +210,29 @@ export const enqueueDispatchJob = async (
         lastError: error instanceof Error ? error.message : "Queue publish failed",
       },
     });
+    console.error("Dispatch job publish failed:", error);
+  }
+};
+
+const markOutboxForDispatchRetry = async (
+  transaction: Prisma.TransactionClient,
+  orderId: string,
+): Promise<void> => {
+  await transaction.dispatchOutbox.updateMany({
+    where: { orderId, status: { not: "DONE" } },
+    data: {
+      status: "FAILED",
+      nextAttemptAt: new Date(Date.now() + 2_000),
+      lastError: "Offer expired; dispatch retry pending",
+    },
+  });
+};
+
+const enqueueExpiredOfferRetry = async (orderId: string): Promise<void> => {
+  try {
+    await enqueueDispatchJob(orderId, "offer-expired");
+  } catch (error) {
+    console.error("Failed to enqueue dispatch after offer expiry:", error);
   }
 };
 
@@ -519,7 +542,8 @@ export const rejectDispatchOffer = async (
           data: { status: DispatchOfferStatus.EXPIRED },
         });
       }
-      return { kind: "expired" as const };
+      await markOutboxForDispatchRetry(transaction, offer.orderId);
+      return { kind: "expired" as const, orderId: offer.orderId };
     }
     if (offer.status === DispatchOfferStatus.EXPIRED) {
       throw new HttpError(409, "Offer is no longer pending");
@@ -536,7 +560,10 @@ export const rejectDispatchOffer = async (
     };
   });
 
-  if (outcome.kind === "expired") throw new HttpError(410, "Offer has expired");
+  if (outcome.kind === "expired") {
+    await enqueueExpiredOfferRetry(outcome.orderId);
+    throw new HttpError(410, "Offer has expired");
+  }
   await enqueueDispatchJob(outcome.orderId, "offer-rejected");
   return outcome.result;
 };
@@ -629,7 +656,8 @@ export const acceptDispatchOffer = async (
           data: { status: DispatchOfferStatus.EXPIRED },
         });
       }
-      return { kind: "expired" as const };
+      await markOutboxForDispatchRetry(transaction, lockedOffer.orderId);
+      return { kind: "expired" as const, orderId: lockedOffer.orderId };
     }
     if (lockedOffer.status === DispatchOfferStatus.EXPIRED) {
       throw new HttpError(409, "Offer is no longer pending");
@@ -676,7 +704,10 @@ export const acceptDispatchOffer = async (
     };
   });
 
-  if (outcome.kind === "expired") throw new HttpError(410, "Offer has expired");
+  if (outcome.kind === "expired") {
+    await enqueueExpiredOfferRetry(outcome.orderId);
+    throw new HttpError(410, "Offer has expired");
+  }
   return outcome.result;
 };
 
@@ -693,7 +724,11 @@ export const getRiderOffers = async (
     throw new HttpError(403, "You can only view your own offers");
   }
   return prisma.dispatchOffer.findMany({
-    where: { riderId },
+    where: {
+      riderId,
+      status: DispatchOfferStatus.PENDING,
+      expiresAt: { gt: new Date() },
+    },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,

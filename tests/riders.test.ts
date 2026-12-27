@@ -61,6 +61,35 @@ const riderToken = (subject = riderUserId) =>
     expiresIn: "1h",
   });
 
+const mockOffersMatchingQuery = (
+  offers: Array<{
+    id: string;
+    orderId: string;
+    riderId: string;
+    status: string;
+    expiresAt: Date;
+    createdAt: Date;
+  }>,
+) => {
+  mocks.offerFindMany.mockImplementation(
+    async ({
+      where,
+    }: {
+      where: {
+        riderId: string;
+        status: string;
+        expiresAt: { gt: Date };
+      };
+    }) =>
+      offers.filter(
+        (offer) =>
+          offer.riderId === where.riderId &&
+          offer.status === where.status &&
+          offer.expiresAt > where.expiresAt.gt,
+      ),
+  );
+};
+
 describe("rider dispatch APIs", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -138,14 +167,27 @@ describe("rider dispatch APIs", () => {
     ]);
   });
 
-  it("lists only the authenticated rider's offers", async () => {
-    mocks.offerFindMany.mockResolvedValue([
+  it("returns pending, unexpired offers in the existing response shape", async () => {
+    const now = new Date();
+    const activeOffer = {
+      id: "00000000-0000-4000-8000-000000000201",
+      orderId: "00000000-0000-4000-8000-000000000202",
+      riderId,
+      status: "PENDING",
+      expiresAt: new Date(now.getTime() + 60_000),
+      createdAt: now,
+    };
+    mockOffersMatchingQuery([
+      activeOffer,
       {
-        id: "00000000-0000-4000-8000-000000000201",
-        orderId: "00000000-0000-4000-8000-000000000202",
-        status: "PENDING",
-        expiresAt: new Date(),
-        createdAt: new Date(),
+        ...activeOffer,
+        id: "00000000-0000-4000-8000-000000000203",
+        status: "EXPIRED",
+      },
+      {
+        ...activeOffer,
+        id: "00000000-0000-4000-8000-000000000204",
+        expiresAt: new Date(now.getTime() - 1),
       },
     ]);
 
@@ -157,13 +199,47 @@ describe("rider dispatch APIs", () => {
     expect(response.body).toEqual({
       offers: [
         {
-          offer_id: "00000000-0000-4000-8000-000000000201",
-          order_id: "00000000-0000-4000-8000-000000000202",
+          offer_id: activeOffer.id,
+          order_id: activeOffer.orderId,
         },
       ],
     });
     expect(mocks.offerFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { riderId } }),
+      expect.objectContaining({
+        where: {
+          riderId,
+          status: "PENDING",
+          expiresAt: { gt: expect.any(Date) },
+        },
+      }),
+    );
+  });
+
+  it("does not return expired offers", async () => {
+    const expiredOffer = {
+      id: "00000000-0000-4000-8000-000000000205",
+      orderId: "00000000-0000-4000-8000-000000000206",
+      riderId,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() - 1),
+      createdAt: new Date(Date.now() - 30_000),
+    };
+    mockOffersMatchingQuery([expiredOffer]);
+
+    const response = await request(app)
+      .get(`/api/riders/${riderId}/offers`)
+      .set("Authorization", `Bearer ${riderToken()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ offers: [] });
+    expect(mocks.offerFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          riderId,
+          status: "PENDING",
+          expiresAt: { gt: expect.any(Date) },
+        },
+      }),
     );
   });
 });
