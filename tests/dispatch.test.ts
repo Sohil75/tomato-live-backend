@@ -24,7 +24,8 @@ vi.mock("bullmq", () => ({
 
 vi.mock("../src/config/redis", () => ({
   redis: {},
-  createBullRedisConnection: mocks.bullConnection,
+  createBullQueueRedisConnection: mocks.bullConnection,
+  createBullWorkerRedisConnection: vi.fn(),
 }));
 
 vi.mock("../src/config/database", () => ({

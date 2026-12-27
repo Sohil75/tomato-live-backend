@@ -2,7 +2,7 @@ import { Worker, type Job } from "bullmq";
 import { prisma } from "./config/database";
 import {
   closeRedisConnection,
-  createBullRedisConnection,
+  createBullWorkerRedisConnection,
 } from "./config/redis";
 import {
   closeDispatchQueue,
@@ -20,7 +20,7 @@ import {
 } from "./lifecycle";
 
 export const startDispatchWorker = (): WorkerRuntime => {
-  const connection = createBullRedisConnection();
+  const connection = createBullWorkerRedisConnection();
   let worker: Worker<DispatchJobData>;
   try {
     worker = new Worker<DispatchJobData>(

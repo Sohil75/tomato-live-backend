@@ -41,7 +41,8 @@ vi.mock("../src/config/redis", () => ({
     zadd: mocks.zadd,
     publish: mocks.publish,
   },
-  createBullRedisConnection: vi.fn(),
+  createBullQueueRedisConnection: vi.fn(),
+  createBullWorkerRedisConnection: vi.fn(),
   createRedisPubSubConnection: vi.fn(),
 }));
 

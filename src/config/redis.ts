@@ -30,10 +30,18 @@ redis.on("connect", () => {
   console.info("Redis connected");
 });
 
-export const createBullRedisConnection = () =>
+export const createBullQueueRedisConnection = () =>
   new Redis(env.REDIS_URL, {
     connectTimeout: 10_000,
     commandTimeout: 5_000,
+    enableOfflineQueue: true,
+    maxRetriesPerRequest: null,
+    retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
+  });
+
+export const createBullWorkerRedisConnection = () =>
+  new Redis(env.REDIS_URL, {
+    connectTimeout: 10_000,
     enableOfflineQueue: true,
     maxRetriesPerRequest: null,
     retryStrategy: (attempt) => Math.min(attempt * 200, 2000),

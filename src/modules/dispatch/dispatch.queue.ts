@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { createBullRedisConnection } from "../../config/redis";
+import { createBullQueueRedisConnection } from "../../config/redis";
 
 export const DISPATCH_QUEUE_NAME = "tomato-live-dispatch";
 
@@ -19,11 +19,11 @@ export type DispatchJobData =
   | RetryUndispatchedOrdersJobData;
 
 let queue: Queue<DispatchJobData> | undefined;
-let queueConnection: ReturnType<typeof createBullRedisConnection> | undefined;
+let queueConnection: ReturnType<typeof createBullQueueRedisConnection> | undefined;
 
 export const getDispatchQueue = (): Queue<DispatchJobData> => {
   if (!queue) {
-    queueConnection = createBullRedisConnection();
+    queueConnection = createBullQueueRedisConnection();
     queue = new Queue<DispatchJobData>(DISPATCH_QUEUE_NAME, {
       connection: queueConnection,
       defaultJobOptions: {

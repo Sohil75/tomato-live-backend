@@ -42,7 +42,8 @@ vi.mock("../src/config/redis", () => ({
     zscore: mocks.zscore,
     publish: vi.fn(),
   },
-  createBullRedisConnection: vi.fn(),
+  createBullQueueRedisConnection: vi.fn(),
+  createBullWorkerRedisConnection: vi.fn(),
 }));
 
 import { env } from "../src/config/env";

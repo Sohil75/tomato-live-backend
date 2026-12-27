@@ -37,7 +37,8 @@ vi.mock("../src/config/redis", () => ({
     geosearch: mocks.geosearch,
     zscore: mocks.zscore,
   },
-  createBullRedisConnection: vi.fn(),
+  createBullQueueRedisConnection: vi.fn(),
+  createBullWorkerRedisConnection: vi.fn(),
   createRedisPubSubConnection: vi.fn(),
 }));
 
