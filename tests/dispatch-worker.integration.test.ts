@@ -11,6 +11,7 @@ import {
   getDispatchQueue,
 } from "../src/modules/dispatch/dispatch.queue";
 import {
+  acceptDispatchOffer,
   processDispatchOrder,
   processUndispatchedDispatchRetries,
   RIDER_GEO_KEY,
@@ -211,6 +212,69 @@ describe("dispatch offer creation integration", () => {
         select: { status: true },
       });
       expect(offers).toEqual([{ status: "PENDING" }]);
+    } finally {
+      await fixture.cleanup();
+    }
+  }, 20_000);
+
+  it("reuses one cooldown-qualified expired offer under concurrent dispatch and allows acceptance", async () => {
+    const fixture = await createFixture();
+    try {
+      await registerRiderLocation(fixture);
+      const expiredOffer = await prisma.dispatchOffer.create({
+        data: {
+          orderId: fixture.orderId,
+          riderId: fixture.riderId,
+          status: "EXPIRED",
+          expiresAt: new Date(Date.now() - 30_001),
+        },
+        select: { id: true },
+      });
+
+      await Promise.all([
+        processDispatchOrder(fixture.orderId, fixture.outboxId),
+        processDispatchOrder(fixture.orderId, fixture.outboxId),
+      ]);
+
+      const offers = await prisma.dispatchOffer.findMany({
+        where: { orderId: fixture.orderId },
+        select: { id: true, riderId: true, status: true, expiresAt: true },
+      });
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({
+        id: expiredOffer.id,
+        riderId: fixture.riderId,
+        status: "PENDING",
+      });
+      const [{ now: verificationTime }] = await prisma.$queryRaw<
+        Array<{ now: Date }>
+      >`SELECT clock_timestamp() AS "now"`;
+      expect(offers[0].expiresAt.getTime()).toBeGreaterThan(
+        verificationTime.getTime(),
+      );
+      expect(offers[0].expiresAt.getTime()).toBeLessThanOrEqual(
+        verificationTime.getTime() + 30_000,
+      );
+
+      await expect(
+        acceptDispatchOffer(fixture.riderUserId, fixture.riderId, expiredOffer.id),
+      ).resolves.toEqual({
+        offerId: expiredOffer.id,
+        orderId: fixture.orderId,
+        riderId: fixture.riderId,
+      });
+      const [offer, order] = await Promise.all([
+        prisma.dispatchOffer.findUniqueOrThrow({
+          where: { id: expiredOffer.id },
+          select: { status: true },
+        }),
+        prisma.order.findUniqueOrThrow({
+          where: { id: fixture.orderId },
+          select: { assignedRiderId: true },
+        }),
+      ]);
+      expect(offer.status).toBe("ACCEPTED");
+      expect(order.assignedRiderId).toBe(fixture.riderId);
     } finally {
       await fixture.cleanup();
     }

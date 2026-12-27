@@ -12,6 +12,7 @@ export const RIDER_LAST_SEEN_KEY = "riders:lastSeen";
 export const RIDER_OFFLINE_AFTER_MS = 60_000;
 export const RIDER_SEARCH_RADIUS_METERS = 10_000;
 export const OFFER_EXPIRY_MS = 30_000;
+const EXPIRED_OFFER_RETRY_COOLDOWN_MS = 30_000;
 export const NO_RIDER_RETRY_MS = 60_000;
 export const DISPATCH_RETRY_SCAN_THROTTLE_SECONDS = 10;
 export const DISPATCH_RETRY_SCAN_BATCH_SIZE = 25;
@@ -300,7 +301,7 @@ const scheduleOfferExpiry = async (
       "dispatch-order",
       { type: "order", orderId, outboxId, reason: "offer-expired" },
       {
-        jobId: `dispatch-${outboxId}-expiry-${offerId}`,
+        jobId: `dispatch-${outboxId}-expiry-${offerId}-${expiresAt.getTime()}`,
         delay: Math.max(0, expiresAt.getTime() - Date.now()),
       },
     );
@@ -426,14 +427,64 @@ export const processDispatchOrder = async (
       };
     }
 
-    const previouslyOffered = new Set(
-      (await transaction.dispatchOffer.findMany({
-        where: { orderId },
-        select: { riderId: true },
-      })).map((offer) => offer.riderId),
-    );
+    const previousOffers = await transaction.dispatchOffer.findMany({
+      where: { orderId },
+      select: { id: true, riderId: true, status: true, expiresAt: true },
+    });
+    const previouslyOffered = new Set(previousOffers.map((offer) => offer.riderId));
     const nextRider = eligible.find((rider) => !previouslyOffered.has(rider.id));
-    if (!nextRider) {
+    let selectedOffer: { id: string; expiresAt: Date } | undefined;
+    if (nextRider) {
+      const expiresAt = new Date(Date.now() + OFFER_EXPIRY_MS);
+      selectedOffer = await transaction.dispatchOffer.create({
+        data: {
+          orderId,
+          riderId: nextRider.id,
+          status: DispatchOfferStatus.PENDING,
+          expiresAt,
+        },
+        select: { id: true, expiresAt: true },
+      });
+    } else {
+      const expiredEligibleOffers = eligible
+        .map((rider) =>
+          previousOffers.find(
+            (offer) =>
+              offer.riderId === rider.id &&
+              offer.status === DispatchOfferStatus.EXPIRED,
+          ),
+        )
+        .filter((offer) => offer !== undefined);
+
+      if (expiredEligibleOffers.length > 0) {
+        const [{ now }] = await transaction.$queryRaw<
+          Array<{ now: Date }>
+        >`SELECT clock_timestamp() AS "now"`;
+        const cooldownCutoff = new Date(
+          now.getTime() - EXPIRED_OFFER_RETRY_COOLDOWN_MS,
+        );
+        const reusableOffer = expiredEligibleOffers.find(
+          (offer) => offer.expiresAt.getTime() <= cooldownCutoff.getTime(),
+        );
+
+        if (reusableOffer) {
+          const expiresAt = new Date(now.getTime() + OFFER_EXPIRY_MS);
+          const reactivated = await transaction.dispatchOffer.updateMany({
+            where: {
+              id: reusableOffer.id,
+              status: DispatchOfferStatus.EXPIRED,
+              expiresAt: { lte: cooldownCutoff },
+            },
+            data: { status: DispatchOfferStatus.PENDING, expiresAt },
+          });
+          if (reactivated.count === 1) {
+            selectedOffer = { id: reusableOffer.id, expiresAt };
+          }
+        }
+      }
+    }
+
+    if (!selectedOffer) {
       await transaction.dispatchOutbox.updateMany({
         where: { id: outboxId, status: { not: "DONE" } },
         data: {
@@ -445,24 +496,14 @@ export const processDispatchOrder = async (
       return { kind: "unavailable" as const };
     }
 
-    const expiresAt = new Date(Date.now() + OFFER_EXPIRY_MS);
-    const created = await transaction.dispatchOffer.create({
-      data: {
-        orderId,
-        riderId: nextRider.id,
-        status: DispatchOfferStatus.PENDING,
-        expiresAt,
-      },
-      select: { id: true, expiresAt: true },
-    });
     await transaction.dispatchOutbox.updateMany({
       where: { id: outboxId, status: { not: "DONE" } },
       data: { status: "PUBLISHED", lastError: null },
     });
     return {
       kind: "created" as const,
-      offerId: created.id,
-      expiresAt: created.expiresAt,
+      offerId: selectedOffer.id,
+      expiresAt: selectedOffer.expiresAt,
     };
   });
 
