@@ -9,6 +9,19 @@ export const redis = new Redis(env.REDIS_URL, {
   retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
 });
 
+export const closeRedisConnection = async (): Promise<void> => {
+  try {
+    if (redis.status === "ready") {
+      await redis.quit();
+    } else {
+      redis.disconnect();
+    }
+  } catch (error) {
+    redis.disconnect();
+    throw error;
+  }
+};
+
 redis.on("error", (error: Error) => {
   console.error("Redis connection error:", error.message);
 });

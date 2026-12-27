@@ -48,15 +48,17 @@ export const closeDispatchQueue = async (): Promise<void> => {
   } catch (error) {
     closeError = error;
   }
-  try {
-    if (currentConnection?.status === "ready") {
-      await currentConnection.quit();
-    } else {
-      currentConnection?.disconnect();
+  if (currentConnection && currentConnection.status !== "end") {
+    try {
+      if (currentConnection.status === "ready") {
+        await currentConnection.quit();
+      } else {
+        currentConnection.disconnect();
+      }
+    } catch (error) {
+      if (closeError === undefined) closeError = error;
+      currentConnection.disconnect();
     }
-  } catch (error) {
-    if (closeError === undefined) closeError = error;
-    currentConnection?.disconnect();
   }
   if (closeError !== undefined) throw closeError;
 };

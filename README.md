@@ -1,8 +1,8 @@
 # Tomato Live backend
 
 Tomato Live is a TypeScript/Express API with PostgreSQL, Prisma, Redis, and a
-separate BullMQ dispatch worker. The API and worker are separate processes and
-must both be running for asynchronous dispatch.
+BullMQ dispatch worker. They run as separate processes during local development;
+the production `npm start` entrypoint can run both in one process.
 
 ## Local development
 
@@ -80,17 +80,23 @@ npm run dev
 npm run worker
 ```
 
-Production (after building):
+Production after building, for a combined API/worker service:
 
 ```powershell
 npm start
+```
+
+For separate API and worker services, use the matching command in each:
+
+```powershell
+npm run start:api
 npm run start:worker
 ```
 
-`npm start` runs `node dist/server.js`; `npm run start:worker` runs
-`node dist/worker.js`. Keep them as separately supervised processes. Both
-handle `SIGINT` and `SIGTERM` and close their HTTP/worker, BullMQ, Redis, and
-Prisma resources.
+`npm start` runs the API and dispatch worker together through one lifecycle
+owner. `npm run start:api` and `npm run start:worker` run them independently
+when separate services are preferred. Shutdown stops HTTP acceptance and
+outbox polling, waits for in-flight work, then closes shared dependencies.
 
 ## Database migrations
 
@@ -125,18 +131,18 @@ npm run db:migrate:deploy
 npm prune --omit=dev
 ```
 
-Then run the API and worker as distinct long-lived processes:
+Then start the combined API and worker in one Render Web Service:
 
 ```powershell
 npm start
-npm run start:worker
 ```
 
 Set `NODE_ENV=production`, configure `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`,
 `JWT_EXPIRES_IN`, `WEBHOOK_SECRET`, and any required `CORS_ORIGINS` before
-starting either process. Run Prisma migrations once before bringing up new API
-or worker instances. Use a process supervisor or deployment platform to
-restart failed processes and forward termination signals.
+starting the service. Run Prisma migrations once before bringing up new API or
+worker instances. The API-only and worker-only commands remain available for
+deployments that use separate Render services; use the platform to restart
+failed services and forward termination signals.
 
 ## Important evaluation endpoints
 
