@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
 import { errorHandler } from "./middleware/error-handler";
 import { authRouter } from "./modules/auth/auth.routes";
 import { orderRouter } from "./modules/orders/order.routes";
@@ -10,6 +11,7 @@ import { supportRouter } from "./modules/support/support.routes";
 import { env } from "./config/env";
 import { createEvalRouter } from "./modules/eval/eval.routes";
 import { healthRouter } from "./routes/health.routes";
+import { openApiSpecification } from "./openapi";
 
 export const app = express();
 
@@ -34,6 +36,14 @@ app.use("/api/payments", paymentRouter);
 app.use("/api/riders", riderRouter);
 app.use("/api/support", supportRouter);
 app.use("/api/eval", createEvalRouter(env.ENABLE_EVAL_ENDPOINTS));
+app.get("/docs/openapi.json", (_req, res) => {
+  res.type("application/json").send(openApiSpecification);
+});
+app.use(
+  "/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpecification, { customSiteTitle: "Tomato Live API" }),
+);
 
 app.use((_req, res) => {
   res.status(404).json({

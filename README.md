@@ -153,6 +153,8 @@ for one-time actor credentials and login.
 
 The assessment workflows include:
 
+- OpenAPI and interactive Swagger UI at `GET /docs`; JSON specification at
+  `GET /docs/openapi.json`
 - `POST /api/orders` with `Idempotency-Key`
 - `POST /api/orders/:id/status` and `GET /api/orders/:id`
 - `GET /api/orders/:id/track` (SSE)
