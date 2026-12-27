@@ -37,16 +37,16 @@ The development migration command (`npm run db:migrate`) uses
 
 The safe variable template is `.env.example`. Runtime validation requires:
 
-| Variable | Purpose |
-| --- | --- |
-| `NODE_ENV` | `development`, `test`, or `production`. Set explicitly in deployment. |
-| `PORT` | HTTP listener port; defaults to `3000`. |
-| `DATABASE_URL` | PostgreSQL connection URL. |
-| `REDIS_URL` | Redis connection URL (`rediss://` is recommended for managed production Redis). |
-| `JWT_SECRET` | At least 32 characters; production rejects common placeholders and weak repeated-character values. |
-| `JWT_EXPIRES_IN` | JWT lifetime accepted by `jsonwebtoken`, for example `1h`. |
-| `WEBHOOK_SECRET` | Webhook HMAC secret. Production requires at least 32 characters, except the exact evaluation secret when evaluation endpoints are explicitly enabled. |
-| `ENABLE_EVAL_ENDPOINTS` | `true` or `false`; defaults to `false`. Enable in a dedicated evaluation environment when required. |
+| Variable                | Purpose                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`              | `development`, `test`, or `production`. Set explicitly in deployment.                                                                                 |
+| `PORT`                  | HTTP listener port; defaults to `3000`.                                                                                                               |
+| `DATABASE_URL`          | PostgreSQL connection URL.                                                                                                                            |
+| `REDIS_URL`             | Redis connection URL (`rediss://` is recommended for managed production Redis).                                                                       |
+| `JWT_SECRET`            | At least 32 characters; production rejects common placeholders and weak repeated-character values.                                                    |
+| `JWT_EXPIRES_IN`        | JWT lifetime accepted by `jsonwebtoken`, for example `1h`.                                                                                            |
+| `WEBHOOK_SECRET`        | Webhook HMAC secret. Production requires at least 32 characters, except the exact evaluation secret when evaluation endpoints are explicitly enabled. |
+| `ENABLE_EVAL_ENDPOINTS` | `true` or `false`; defaults to `false`. Enable in a dedicated evaluation environment when required.                                                   |
 
 `CORS_ORIGINS` is optional and accepts a comma-separated list of exact origins.
 Production allows only configured HTTPS origins; if unset, browser CORS is
@@ -166,3 +166,12 @@ The assessment workflows include:
 - `POST /api/eval/actors` (only when explicitly enabled)
 
 Additional API details are in the `docs` directory.
+
+## AI usage disclosure
+
+AI tools used during development:
+
+- **GitHub Copilot:** Assisted with code implementation, debugging, refactoring, and test development.
+- **ChatGPT:** Assisted with architecture discussions, implementation planning, debugging analysis, documentation, and reviewing design decisions.
+
+AI-generated suggestions were reviewed and tested before being incorporated. The application logic, integration, configuration, and final verification were handled as part of the project development process.
